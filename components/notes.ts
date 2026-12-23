@@ -38,6 +38,14 @@ export function matches(note: Note, words: string): boolean {
   return plain(words).split(/\s+/).every((word) => plain(text).includes(word))
 }
 
+/** The text cut at the words being looked for: every second piece is one of them, as written. */
+export function cut(text: string, words: string): string[] {
+  const found = plain(words).split(/\s+/).filter(Boolean)
+  if (!found.length) return [text]
+  const letters = (word: string) => [...word].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&") + "\\p{M}*").join("")
+  return text.normalize("NFD").split(new RegExp(`(${found.sort((a, b) => b.length - a.length).map(letters).join("|")})`, "giu"))
+}
+
 /** Notes kept in the browser. Throws if what is stored cannot be read, so it is never written over. */
 export function readNotes(stored: string | null): Note[] {
   if (!stored) return []

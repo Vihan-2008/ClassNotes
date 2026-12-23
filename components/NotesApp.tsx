@@ -1,14 +1,15 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Edit, Mic, MicOff, Plus, Search, Share2, Trash2 } from "lucide-react"
+import { Mic, Pencil, Search, Share2, Square, Trash2 } from "lucide-react"
 import NoteModal from "./NoteModal"
-import { bodyOf, matches, readNotes, showDate, type Note, type NoteFields } from "./notes"
+import { bodyOf, cut, matches, readNotes, showDate, type Note, type NoteFields } from "./notes"
 import { useSpeech } from "./useSpeech"
 
 type Editing = { note?: Note; spoken?: string }
 
-const iconButton = "p-2.5 hover:bg-zinc-800 rounded-lg transition-colors"
+const iconButton = "grid size-11 place-items-center rounded-md text-soft hover:bg-sheet hover:text-ink"
+const bigButton = "flex min-h-12 items-center justify-center gap-2 rounded-md px-5 font-bold"
 
 export default function NotesApp() {
   const [notes, setNotes] = useState<Note[] | null>(null) // null until the browser's copy has been read
@@ -16,6 +17,7 @@ export default function NotesApp() {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleted, setDeleted] = useState<{ note: Note; at: number }[]>([]) // the last one is undone first
   const [message, setMessage] = useState("")
+  const [justSaved, setJustSaved] = useState<number | null>(null)
   const undo = useRef<HTMLButtonElement>(null)
   const speech = useSpeech((spoken) => setEditing({ spoken }))
 
@@ -49,7 +51,7 @@ export default function NotesApp() {
   }
 
   if (!notes) {
-    return <div className="max-w-md mx-auto p-6">{message && <p role="alert" className="text-red-400">{message}</p>}</div>
+    return <div className="mx-auto max-w-5xl p-6">{message && <p role="alert" className="text-danger">{message}</p>}</div>
   }
 
   const saveNote = (fields: NoteFields) => {
@@ -59,6 +61,7 @@ export default function NotesApp() {
     const next = notes.some((n) => n.id === note.id) ? notes.map((n) => (n.id === note.id ? note : n)) : [note, ...notes]
     if (save(next)) {
       setEditing(null)
+      setJustSaved(note.id)
       if (!matches(note, query.trim())) setQuery("") // a search must not hide what was just saved
     } else window.alert("The note could not be saved. This browser's storage is full or turned off. Copy your text before closing.")
   }
@@ -97,88 +100,95 @@ export default function NotesApp() {
   const words = query.trim()
   const shown = words ? notes.filter((note) => matches(note, words)) : notes
 
+  const marked = (text: string) => cut(text, words).map((piece, i) => (i % 2 ? <mark key={i}>{piece}</mark> : piece))
+
   return (
-    <div className="max-w-md mx-auto p-6 pb-28">
-      <h1 className="text-4xl font-bold mb-8">My Notes</h1>
+    <div className="mx-auto max-w-5xl px-5 pb-44 pt-8 md:grid md:grid-cols-[17rem_minmax(0,1fr)] md:gap-x-16 md:px-8 md:pb-24 md:pt-16">
+      <header className="md:sticky md:top-16 md:self-start">
+        <h1 className="text-4xl font-extrabold tracking-tight md:text-5xl">My notes</h1>
 
-      <div className="relative mb-4">
-        <Search aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-400" />
-        <input
-          type="search"
-          aria-label="Search your notes"
-          placeholder="Search your notes"
-          className="w-full bg-zinc-900 text-white pl-12 pr-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
+        <div className="relative mt-5 md:mt-8">
+          <Search aria-hidden className="absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-soft" />
+          <input
+            type="search"
+            aria-label="Search your notes"
+            placeholder="Search your notes"
+            className="min-h-12 w-full rounded-md border border-edge bg-page pl-11 pr-3"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
 
-      <div className="mb-8">
-        <button
-          onClick={speech.recording ? speech.stop : speech.start}
-          className={`w-full py-3 rounded-lg transition-colors font-semibold flex items-center justify-center gap-2 ${
-            speech.recording ? "bg-red-600 hover:bg-red-500 text-white" : "bg-green-500 hover:bg-green-400 text-black"
-          }`}
-        >
-          {speech.recording ? <MicOff aria-hidden className="w-5 h-5" /> : <Mic aria-hidden className="w-5 h-5" />}
-          {speech.recording ? "Stop and make a note" : "Record a note"}
-        </button>
-        {speech.recording && (
-          <p className="mt-4 p-4 bg-zinc-800 rounded-lg text-zinc-200 break-words">{speech.text || "Listening. Start speaking."}</p>
-        )}
-        {speech.problem && <p role="alert" className="mt-3 text-red-400">{speech.problem}</p>}
-      </div>
-
-      <div aria-live="polite">
-        {message && <p className="mb-4 p-3 bg-zinc-800 rounded-lg">{message}</p>}
-        {deleted.length > 0 && (
-          <p className="mb-4 pl-4 bg-zinc-800 rounded-lg flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate">Deleted “{deleted.at(-1)!.note.title}”</span>
-            <button ref={undo} onClick={bringBack} className="px-4 py-3 text-green-400 hover:text-green-300 font-semibold">
-              Undo
+        {/* Within reach of a thumb on a phone, beside the list on a wide screen. */}
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-page px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-3 md:border-0 md:p-0">
+          {speech.problem && <p role="alert" className="mb-3 text-danger">{speech.problem}</p>}
+          {speech.recording && (
+            <p data-live className="mb-3 max-h-40 overflow-y-auto break-words rounded-md bg-sheet p-3">{speech.text || "Listening. Start speaking."}</p>
+          )}
+          <div className="flex gap-3 md:flex-col">
+            <button
+              onClick={speech.recording ? speech.stop : speech.start}
+              className={`${bigButton} flex-1 ${speech.recording ? "bg-danger text-page" : "bg-marker text-on-marker hover:brightness-95"}`}
+            >
+              {speech.recording ? <Square aria-hidden className="size-4 fill-current" /> : <Mic aria-hidden className="size-5" />}
+              {speech.recording ? "Stop and make a note" : "Record a note"}
             </button>
-          </p>
+            {!speech.recording && (
+              <button onClick={() => setEditing({})} className={`${bigButton} border border-edge hover:bg-sheet`}>
+                Write a note
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="mt-6 md:mt-0">
+        <div aria-live="polite">
+          {message && <p className="mb-4 rounded-md bg-sheet p-3">{message}</p>}
+          {deleted.length > 0 && (
+            <p className="mb-4 flex items-center justify-between gap-3 rounded-md bg-ink pl-4 text-page">
+              <span className="min-w-0 truncate">Deleted “{deleted.at(-1)!.note.title}”</span>
+              <button ref={undo} onClick={bringBack} className="min-h-12 rounded-md px-4 font-bold underline underline-offset-4 focus-visible:outline-marker">
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
+
+        {shown.length === 0 && (
+          <div data-empty className="border-t-2 border-ink pt-5">
+            <p className="text-xl font-bold">{words ? `No notes match “${words}”.` : "No notes yet"}</p>
+            {!words && <p className="mt-1 max-w-prose text-soft">Record a class and your words become a note, or write one yourself. Notes stay in this browser.</p>}
+          </div>
         )}
-      </div>
 
-      {shown.length === 0 && (
-        <p className="py-10 text-center text-zinc-400">
-          {words ? `No notes match “${words}”.` : "No notes yet. Record one, or press + to write one."}
-        </p>
-      )}
-
-      <ul className="space-y-4">
-        {shown.map((note) => (
-          <li key={note.id} className="bg-zinc-900 rounded-lg p-4">
-            <div className="flex justify-between items-center mb-1">
-              <span className="text-zinc-400">{showDate(note.date)}</span>
-              <div className="flex -mr-2">
-                <button id={`edit-${note.id}`} aria-label={`Edit ${note.title}`} onClick={() => setEditing({ note })} className={iconButton}>
-                  <Edit className="w-4 h-4" />
+        <ul className="border-t-2 border-ink empty:hidden">
+          {shown.map((note) => (
+            <li key={note.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-b border-line py-4 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto] sm:py-6">
+              <span className="self-center font-bold text-soft sm:mt-0.5 sm:self-start">{marked(showDate(note.date))}</span>
+              <div className="-mr-3 flex sm:col-start-3 sm:-mt-2">
+                <button id={`edit-${note.id}`} aria-label={`Edit ${note.title}`} title="Edit" onClick={() => setEditing({ note })} className={iconButton}>
+                  <Pencil className="size-5" />
                 </button>
-                <button aria-label={`Share ${note.title}`} onClick={() => share(note)} className={iconButton}>
-                  <Share2 className="w-4 h-4" />
+                <button aria-label={`Share ${note.title}`} title="Share" onClick={() => share(note)} className={iconButton}>
+                  <Share2 className="size-5" />
                 </button>
-                <button aria-label={`Delete ${note.title}`} onClick={() => deleteNote(note)} className={`${iconButton} text-red-400`}>
-                  <Trash2 className="w-4 h-4" />
+                <button aria-label={`Delete ${note.title}`} title="Delete" onClick={() => deleteNote(note)} className={`${iconButton} hover:text-danger`}>
+                  <Trash2 className="size-5" />
                 </button>
               </div>
-            </div>
-            <h2 className="text-lg font-semibold mb-2 break-words">{note.title}</h2>
-            {note.location && <p className="text-zinc-400 text-sm mb-2 break-words">Location: {note.location}</p>}
-            {bodyOf(note) && <p className="text-zinc-300 mb-2 whitespace-pre-wrap break-words">{bodyOf(note)}</p>}
-            {note.additionalNotes && <p className="text-zinc-400 text-sm whitespace-pre-wrap break-words">{note.additionalNotes}</p>}
-          </li>
-        ))}
-      </ul>
-
-      <button
-        aria-label="New note"
-        onClick={() => setEditing({})}
-        className="fixed bottom-6 right-6 p-4 bg-green-500 hover:bg-green-400 text-black rounded-full shadow-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-      >
-        <Plus className="w-6 h-6" />
-      </button>
+              <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                <h2 className="break-words text-xl font-bold leading-snug">
+                  <span className={note.id === justSaved && !words ? "just-saved" : undefined}>{marked(note.title)}</span>
+                </h2>
+                {note.location && <p className="break-words text-soft">{marked(note.location)}</p>}
+                {bodyOf(note) && <p className="mt-2 max-w-prose whitespace-pre-wrap break-words">{marked(bodyOf(note))}</p>}
+                {note.additionalNotes && <p className="mt-3 max-w-prose whitespace-pre-wrap break-words rounded-md bg-sheet px-3 py-2">{marked(note.additionalNotes)}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {editing && <NoteModal note={editing.note} spoken={editing.spoken} onClose={() => setEditing(null)} onSave={saveNote} />}
     </div>
