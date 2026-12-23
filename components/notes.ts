@@ -1,0 +1,44 @@
+export interface Note {
+  id: number // when it was made, in milliseconds
+  date: string // YYYY-MM-DD; notes from the first version hold words such as "Feb 12"
+  title: string
+  location?: string
+  description?: string
+  additionalNotes?: string
+  content?: string // only in notes from the first version
+}
+
+export type NoteFields = Omit<Note, "id" | "content">
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+
+/** The day in the person's own time zone, as YYYY-MM-DD. */
+export function dayOf(when: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0")
+  return `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}`
+}
+
+export const dayForInput = (note: Note) => (ISO.test(note.date) ? note.date : dayOf(new Date(note.id)))
+
+export function showDate(date: string): string {
+  if (!ISO.test(date)) return date
+  const [y, m, d] = date.split("-").map(Number)
+  const sameYear = y === new Date().getFullYear()
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })
+}
+
+/** What a note says besides its title. An old note may hold its only words in `content`. */
+export const bodyOf = (note: Note) => note.description || note.content || ""
+
+export function matches(note: Note, words: string): boolean {
+  const text = [note.title, bodyOf(note), note.additionalNotes, note.location, showDate(note.date)].join("\n").toLowerCase()
+  return words.toLowerCase().split(/\s+/).every((word) => text.includes(word))
+}
+
+/** Notes kept in the browser. Throws if what is stored cannot be read, so it is never written over. */
+export function readNotes(stored: string | null): Note[] {
+  if (!stored) return []
+  const notes = JSON.parse(stored)
+  if (!Array.isArray(notes)) throw new Error("not a list of notes")
+  return notes
+}
