@@ -66,6 +66,8 @@ export function useSpeech(onDone: (text: string) => void) {
     }
   }, [])
 
+  const clearProblem = useCallback(() => setProblem(""), [])
+
   const stop = useCallback(() => {
     if (!speech.current) return
     speech.current.wanted = false
@@ -82,5 +84,5 @@ export function useSpeech(onDone: (text: string) => void) {
     [],
   )
 
-  return { recording, text, problem, start, stop }
+  return { recording, text, problem, clearProblem, start, stop }
 }

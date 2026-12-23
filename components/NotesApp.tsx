@@ -1,9 +1,9 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Mic, Pencil, Search, Share2, Square, Trash2 } from "lucide-react"
+import { Check, Mic, Pencil, Search, Share2, Square, Trash2 } from "lucide-react"
 import NoteModal from "./NoteModal"
-import { bodyOf, cut, matches, readNotes, showDate, type Note, type NoteFields } from "./notes"
+import { bodyOf, cut, dayForInput, matches, readNotes, showDate, type Note, type NoteFields } from "./notes"
 import { useSpeech } from "./useSpeech"
 
 type Editing = { note?: Note; spoken?: string }
@@ -18,6 +18,7 @@ export default function NotesApp() {
   const [deleted, setDeleted] = useState<{ note: Note; at: number }[]>([]) // the last one is undone first
   const [message, setMessage] = useState("")
   const [justSaved, setJustSaved] = useState<number | null>(null)
+  const [copied, setCopied] = useState<number | null>(null)
   const undo = useRef<HTMLButtonElement>(null)
   const speech = useSpeech((spoken) => setEditing({ spoken }))
 
@@ -47,6 +48,7 @@ export default function NotesApp() {
     }
     setNotes(next)
     setMessage("")
+    speech.clearProblem()
     return true
   }
 
@@ -86,10 +88,13 @@ export default function NotesApp() {
   const share = async (note: Note) => {
     const text = [note.title, `Date: ${showDate(note.date)}`, note.location && `Location: ${note.location}`, bodyOf(note), note.additionalNotes].filter(Boolean).join("\n\n")
     try {
-      if (navigator.share) await navigator.share({ title: note.title, text })
+      // The share sheet is for phones and tablets. With a mouse, a copy to paste is quicker and always shows.
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: note.title, text })
       else {
         await navigator.clipboard.writeText(text)
         setMessage("Note copied. Paste it wherever you want to share it.")
+        setCopied(note.id)
+        setTimeout(() => setCopied((id) => (id === note.id ? null : id)), 2500)
       }
     } catch (error) {
       // Closed by the person, or the first share window is still open: nothing went wrong.
@@ -98,7 +103,8 @@ export default function NotesApp() {
   }
 
   const words = query.trim()
-  const shown = words ? notes.filter((note) => matches(note, words)) : notes
+  // Newest class first. Notes from the same day stay in the order they were added.
+  const shown = (words ? notes.filter((note) => matches(note, words)) : [...notes]).sort((a, b) => dayForInput(b).localeCompare(dayForInput(a)))
 
   const marked = (text: string) => cut(text, words).map((piece, i) => (i % 2 ? <mark key={i}>{piece}</mark> : piece))
 
@@ -134,7 +140,7 @@ export default function NotesApp() {
               {speech.recording ? "Stop and make a note" : "Record a note"}
             </button>
             {!speech.recording && (
-              <button onClick={() => setEditing({})} className={`${bigButton} border border-edge hover:bg-sheet`}>
+              <button onClick={() => { speech.clearProblem(); setEditing({}) }} className={`${bigButton} border border-edge hover:bg-sheet`}>
                 Write a note
               </button>
             )}
@@ -171,7 +177,7 @@ export default function NotesApp() {
                   <Pencil className="size-5" />
                 </button>
                 <button aria-label={`Share ${note.title}`} title="Share" onClick={() => share(note)} className={iconButton}>
-                  <Share2 className="size-5" />
+                  {copied === note.id ? <Check className="size-5 text-ink" /> : <Share2 className="size-5" />}
                 </button>
                 <button aria-label={`Delete ${note.title}`} title="Delete" onClick={() => deleteNote(note)} className={`${iconButton} hover:text-danger`}>
                   <Trash2 className="size-5" />
