@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import { X } from "lucide-react"
 import { bodyOf, dayForInput, dayOf, type Note, type NoteFields } from "./notes"
 
@@ -16,15 +16,30 @@ export default function NoteModal({ note, spoken, onClose, onSave }: NoteModalPr
   const dialog = useRef<HTMLDialogElement>(null)
   const form = useRef<HTMLFormElement>(null)
 
-  useEffect(() => {
+  const open = () => {
     dialog.current?.showModal()
+    form.current?.querySelector<HTMLInputElement>("#title")?.focus()
+  }
+
+  useLayoutEffect(() => {
+    const shown = dialog.current
+    open()
+    return () => shown?.close() // puts the focus back on the button that opened it
   }, [])
 
+  const unsaved = () => !!spoken || JSON.stringify(start) !== JSON.stringify(read())
+
+  useEffect(() => {
+    const leaving = (e: BeforeUnloadEvent) => {
+      if (unsaved()) e.preventDefault()
+    }
+    window.addEventListener("beforeunload", leaving)
+    return () => window.removeEventListener("beforeunload", leaving)
+  })
+
   const close = () => {
-    const before = JSON.stringify(start)
-    const now = JSON.stringify(read())
-    if ((spoken || before !== now) && !window.confirm("Close without saving? What you wrote will be lost.")) return
-    onClose()
+    if (!unsaved() || window.confirm("Close without saving? What you wrote will be lost.")) onClose()
+    else if (!dialog.current?.open) open()
   }
 
   const start: NoteFields = {
@@ -51,9 +66,18 @@ export default function NoteModal({ note, spoken, onClose, onSave }: NoteModalPr
     <dialog
       ref={dialog}
       aria-labelledby="note-heading"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return
+        e.preventDefault()
+        close()
+      }}
       onCancel={(e) => {
         e.preventDefault()
         close()
+      }}
+      // A browser may close the window without asking, such as on a second press of a phone's Back button.
+      onClose={() => {
+        if (!dialog.current?.open) close()
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-lg bg-zinc-900 p-0 text-white backdrop:bg-black/60"
     >
@@ -77,12 +101,12 @@ export default function NoteModal({ note, spoken, onClose, onSave }: NoteModalPr
       >
         <div>
           <label htmlFor="title" className={label}>Title</label>
-          <input id="title" name="title" type="text" autoFocus required pattern=".*\S.*" title="Give the note a title" defaultValue={start.title} className={`${field} text-xl font-semibold`} />
+          <input id="title" name="title" type="text" required pattern=".*\S.*" title="Give the note a title" defaultValue={start.title} className={`${field} text-xl font-semibold`} />
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="date" className={label}>Date</label>
-            <input id="date" name="date" type="date" required defaultValue={start.date} className={field} />
+            <input id="date" name="date" type="date" required min="1900-01-01" max="2100-12-31" defaultValue={start.date} className={field} />
           </div>
           <div>
             <label htmlFor="location" className={label}>Location</label>

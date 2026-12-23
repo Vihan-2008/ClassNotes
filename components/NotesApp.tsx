@@ -14,7 +14,7 @@ export default function NotesApp() {
   const [notes, setNotes] = useState<Note[] | null>(null) // null until the browser's copy has been read
   const [query, setQuery] = useState("")
   const [editing, setEditing] = useState<Editing | null>(null)
-  const [deleted, setDeleted] = useState<{ note: Note; at: number } | null>(null)
+  const [deleted, setDeleted] = useState<{ note: Note; at: number }[]>([]) // the last one is undone first
   const [message, setMessage] = useState("")
   const undo = useRef<HTMLButtonElement>(null)
   const speech = useSpeech((spoken) => setEditing({ spoken }))
@@ -54,22 +54,27 @@ export default function NotesApp() {
 
   const saveNote = (fields: NoteFields) => {
     const old = editing?.note
-    const next = old
-      ? notes.map((n) => (n.id === old.id ? { ...n, ...fields, content: undefined } : n))
-      : [{ id: Date.now(), ...fields }, ...notes]
-    if (save(next)) setEditing(null)
-    else window.alert("The note could not be saved. This browser's storage is full or turned off. Copy your text before closing.")
+    const note: Note = { id: Date.now(), ...old, ...fields, content: undefined }
+    // A note deleted in another tab meanwhile comes back, so that what was just written is kept.
+    const next = notes.some((n) => n.id === note.id) ? notes.map((n) => (n.id === note.id ? note : n)) : [note, ...notes]
+    if (save(next)) {
+      setEditing(null)
+      if (!matches(note, query.trim())) setQuery("") // a search must not hide what was just saved
+    } else window.alert("The note could not be saved. This browser's storage is full or turned off. Copy your text before closing.")
   }
 
   const deleteNote = (note: Note) => {
     const at = notes.indexOf(note)
     if (!save(notes.filter((n) => n !== note))) return
-    setDeleted({ note, at })
+    setDeleted([...deleted, { note, at }])
     setTimeout(() => undo.current?.focus())
   }
 
   const bringBack = () => {
-    if (deleted && save([...notes.slice(0, deleted.at), deleted.note, ...notes.slice(deleted.at)])) setDeleted(null)
+    const last = deleted.at(-1)!
+    if (!save([...notes.slice(0, last.at), last.note, ...notes.slice(last.at)])) return
+    setDeleted(deleted.slice(0, -1))
+    if (deleted.length === 1) setTimeout(() => document.getElementById(`edit-${last.note.id}`)?.focus())
   }
 
   const share = async (note: Note) => {
@@ -81,7 +86,8 @@ export default function NotesApp() {
         setMessage("Note copied. Paste it wherever you want to share it.")
       }
     } catch (error) {
-      if ((error as Error).name !== "AbortError") setMessage("The note could not be shared.")
+      // Closed by the person, or the first share window is still open: nothing went wrong.
+      if (!["AbortError", "InvalidStateError"].includes((error as Error).name)) setMessage("The note could not be shared.")
     }
   }
 
@@ -122,9 +128,9 @@ export default function NotesApp() {
 
       <div aria-live="polite">
         {message && <p className="mb-4 p-3 bg-zinc-800 rounded-lg">{message}</p>}
-        {deleted && (
+        {deleted.length > 0 && (
           <p className="mb-4 pl-4 bg-zinc-800 rounded-lg flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate">Deleted “{deleted.note.title}”</span>
+            <span className="min-w-0 truncate">Deleted “{deleted.at(-1)!.note.title}”</span>
             <button ref={undo} onClick={bringBack} className="px-4 py-3 text-green-400 hover:text-green-300 font-semibold">
               Undo
             </button>
@@ -144,7 +150,7 @@ export default function NotesApp() {
             <div className="flex justify-between items-center mb-1">
               <span className="text-zinc-400">{showDate(note.date)}</span>
               <div className="flex -mr-2">
-                <button aria-label={`Edit ${note.title}`} onClick={() => setEditing({ note })} className={iconButton}>
+                <button id={`edit-${note.id}`} aria-label={`Edit ${note.title}`} onClick={() => setEditing({ note })} className={iconButton}>
                   <Edit className="w-4 h-4" />
                 </button>
                 <button aria-label={`Share ${note.title}`} onClick={() => share(note)} className={iconButton}>

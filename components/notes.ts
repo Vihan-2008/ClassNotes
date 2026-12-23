@@ -30,9 +30,12 @@ export function showDate(date: string): string {
 /** What a note says besides its title. An old note may hold its only words in `content`. */
 export const bodyOf = (note: Note) => note.description || note.content || ""
 
+/** Small letters without accents, so "cafe" finds "Café". */
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+
 export function matches(note: Note, words: string): boolean {
-  const text = [note.title, bodyOf(note), note.additionalNotes, note.location, showDate(note.date)].join("\n").toLowerCase()
-  return words.toLowerCase().split(/\s+/).every((word) => text.includes(word))
+  const text = [note.title, bodyOf(note), note.additionalNotes, note.location, showDate(note.date)].join("\n")
+  return plain(words).split(/\s+/).every((word) => plain(text).includes(word))
 }
 
 /** Notes kept in the browser. Throws if what is stored cannot be read, so it is never written over. */
