@@ -2,12 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: "Atkinson"; src: url("./fonts/atkinson-latin-ext.woff2") format("woff2");
+  font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: "Atkinson"; src: url("./fonts/atkinson-latin.woff2") format("woff2");
+  font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02DC, U+2000-206F, U+20AC, U+2122, U+2212;
+}
+
+/* Blue ink on white paper, and a yellow highlighter for whatever matters right now. */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
+  --page: #ffffff;
+  --sheet: #eef2fb;
+  --ink: #16224a;
+  --soft: #4e5a80;
+  --line: #d3dbee;
+  --edge: #7f8bb0;
+  --marker: #ffe14a;
+  --on-marker: #16224a;
+  --danger: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0e1530;
+    --sheet: #1a2447;
+    --ink: #edf1ff;
+    --soft: #aab5d8;
+    --line: #2b3763;
+    --edge: #6c79a8;
+    --danger: #ff9d94;
+  }
 }
 
 body {
-  background-color: black;
-  color: white;
+  background-color: var(--page);
+  color: var(--ink);
+  font-family: "Atkinson", ui-sans-serif, system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  accent-color: var(--ink);
 }
 
+::selection, mark { background: var(--marker); color: var(--on-marker); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+::placeholder { color: var(--soft); opacity: 1; }
+button { transition: background-color 120ms ease-out, color 120ms ease-out; }
+
+/* The note just saved gets one stroke of the highlighter. */
+.just-saved {
+  color: var(--on-marker);
+  background: linear-gradient(var(--marker), var(--marker)) 0 / 100% 100% no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0 0.2em;
+  margin-left: -0.2em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .just-saved { animation: stroke 420ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+  @keyframes stroke { from { background-size: 0 100%; color: var(--ink); } }
+}
