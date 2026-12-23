@@ -12,6 +12,7 @@ export function useSpeech(onDone: (text: string) => void) {
   const [recording, setRecording] = useState(false)
   const [text, setText] = useState("")
   const [problem, setProblem] = useState("")
+  const [marked, setMarked] = useState(false) // what is being said right now is highlighted
   const speech = useRef<any>(null)
   const done = useRef(onDone)
   done.current = onDone
@@ -26,13 +27,26 @@ export function useSpeech(onDone: (text: string) => void) {
     const r = new Speech()
     let earlier = "" // the browser starts a new session after a silence; this is what the ones before it heard
     let now = ""
+    let pieces: string[] = []
+    const highlighted = new Set<number>() // of the pieces
+    const write = () => {
+      now = pieces.map((piece, i) => (piece && highlighted.has(i) ? `==${piece}==` : piece)).filter(Boolean).join(" ")
+      setText(`${earlier} ${now}`.trim())
+      setMarked(highlighted.has(pieces.length - 1))
+    }
+    r.highlight = () => {
+      const last = pieces.length - 1
+      if (last < 0) return
+      if (!highlighted.delete(last)) highlighted.add(last)
+      write()
+    }
     r.wanted = true
     r.continuous = true
     r.interimResults = true
     r.lang = navigator.language || "en-US"
     r.onresult = (event: any) => {
-      now = Array.from(event.results as ArrayLike<any>, (result) => result[0].transcript.trim()).join(" ")
-      setText(`${earlier} ${now}`.trim())
+      pieces = Array.from(event.results as ArrayLike<any>, (result) => result[0].transcript.trim())
+      write()
     }
     r.onerror = (event: any) => {
       if (event.error === "no-speech" || event.error === "aborted") return
@@ -42,6 +56,9 @@ export function useSpeech(onDone: (text: string) => void) {
     r.onend = () => {
       earlier = `${earlier} ${now}`.trim()
       now = ""
+      pieces = []
+      highlighted.clear()
+      setMarked(false)
       if (r.wanted) {
         try {
           r.start()
@@ -66,6 +83,8 @@ export function useSpeech(onDone: (text: string) => void) {
     }
   }, [])
 
+  const highlight = useCallback(() => speech.current?.highlight(), [])
+
   const clearProblem = useCallback(() => setProblem(""), [])
 
   const stop = useCallback(() => {
@@ -84,5 +103,5 @@ export function useSpeech(onDone: (text: string) => void) {
     [],
   )
 
-  return { recording, text, problem, clearProblem, start, stop }
+  return { recording, text, marked, problem, clearProblem, start, stop, highlight }
 }
