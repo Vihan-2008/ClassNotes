@@ -21,6 +21,7 @@
   --line: #d3dbee;
   --edge: #7f8bb0;
   --marker: #ffe14a;
+  --pen: #fff0a0;
   --on-marker: #16224a;
   --danger: #b3261e;
 }
@@ -33,6 +34,7 @@
     --soft: #aab5d8;
     --line: #2b3763;
     --edge: #6c79a8;
+    --pen: #5e5524;
     --danger: #ff9d94;
   }
 }
@@ -51,6 +53,19 @@ body {
 ::placeholder { color: var(--soft); opacity: 1; }
 button { transition: background-color 120ms ease-out, color 120ms ease-out; }
 
+/* The person's own highlights: a stroke of the pen through the middle of the words, lighter than a search hit. */
+.highlight {
+  font-style: normal;
+  background: linear-gradient(transparent 12%, var(--pen) 12% 92%, transparent 92%);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0 0.15em;
+  margin: 0 -0.15em;
+  border-radius: 0.2em;
+}
+
+.grows { field-sizing: content; }
+
 /* The note just saved gets one stroke of the highlighter. */
 .just-saved {
   color: var(--on-marker);
@@ -63,4 +78,13 @@ button { transition: background-color 120ms ease-out, color 120ms ease-out; }
 @media (prefers-reduced-motion: no-preference) {
   .just-saved { animation: stroke 420ms cubic-bezier(0.2, 0.7, 0.2, 1); }
   @keyframes stroke { from { background-size: 0 100%; color: var(--ink); } }
+  .listening { animation: listening 1.6s ease-in-out infinite; }
+  @keyframes listening { 50% { transform: scale(0.65); opacity: 0.55; } }
+}
+
+@media print {
+  :root { --page: #fff; --sheet: #fff; --ink: #000; --soft: #444; --line: #bbb; --pen: #fff0a0; }
+  .no-print { display: none !important; }
+  .note { break-inside: avoid-page; }
+  .highlight, .note [style] { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
