@@ -72,9 +72,12 @@ export default function NotesApp() {
 
   const bringBack = () => {
     const last = deleted.at(-1)!
-    if (!save([...notes.slice(0, last.at), last.note, ...notes.slice(last.at)])) return
+    // Kept in another tab meanwhile, by saving an edit to it? Then this is a second note, with an id of its own.
+    const note = notes.some((n) => n.id === last.note.id) ? { ...last.note, id: Date.now() } : last.note
+    if (!save([...notes.slice(0, last.at), note, ...notes.slice(last.at)])) return
+    if (!matches(note, query.trim())) setQuery("")
     setDeleted(deleted.slice(0, -1))
-    if (deleted.length === 1) setTimeout(() => document.getElementById(`edit-${last.note.id}`)?.focus())
+    if (deleted.length === 1) setTimeout(() => document.getElementById(`edit-${note.id}`)?.focus())
   }
 
   const share = async (note: Note) => {
