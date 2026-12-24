@@ -87,6 +87,7 @@ function pretend() {
       window.listeningTo = track?.label;
     }
     stop() {
+      window.listeningTo = undefined;
       setTimeout(() => this.onend?.(), 10);
     }
     abort() {}
