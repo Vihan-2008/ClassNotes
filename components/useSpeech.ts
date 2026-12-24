@@ -10,6 +10,7 @@ const PROBLEMS: Record<string, string> = {
   unplugged: "The microphone was disconnected, so the recording ended.",
   network: "Speech to text needs the internet. Check your connection and try again.",
   stopped: "Recording stopped unexpectedly. Try again.",
+  download: "Nothing was written: the download that turns speech into words did not arrive. Check your internet, then record again.",
   none: "This browser cannot turn speech into text. Try Chrome.",
 }
 
@@ -37,7 +38,7 @@ export function useSpeech(onDone: (text: string) => void) {
   const [waiting, setWaiting] = useState(false) // for the microphone, or for the person to allow it
   const [finishing, setFinishing] = useState(false) // stopped, and the last words are being written
   const [share, setShare] = useState<number | null>(null) // of the download, while words wait for it
-  const [wrong, setWrong] = useState("") // "silent" or "no-words": still listening, but nothing is being written
+  const [wrong, setWrong] = useState("") // "silent", "no-words" or "no-download": still listening, but nothing is being written
   const [bars, setBars] = useState<number | null>(null) // how loud it is, from 0 to 5; null where that cannot be measured
   const [mic, setMic] = useState({ id: "", name: "" })
   const [mics, setMics] = useState<{ id: string; name: string }[]>([])
@@ -57,6 +58,7 @@ export function useSpeech(onDone: (text: string) => void) {
     let looking: ReturnType<typeof setInterval> | undefined
     let over = false
     let wanted = true
+    let noDownload = false // the page's own did not arrive, so there is only the browser's
     let failed = false // the person is told what went wrong, and not also that no words were heard
 
     // What the browser's own wrote. It starts a new session after a silence; `earlier` is from the ones before.
@@ -100,7 +102,7 @@ export function useSpeech(onDone: (text: string) => void) {
         soundWithoutWords += Math.min(at - lastLook, 1000)
       }
       lastLook = at
-      setWrong(whatIsWrong({ quiet: (at - lastSound) / 1000, soundWithoutWords: soundWithoutWords / 1000, words }))
+      setWrong(whatIsWrong({ quiet: (at - lastSound) / 1000, soundWithoutWords: soundWithoutWords / 1000, words, noDownload }))
     }
 
     const closeMicrophone = () => {
@@ -129,7 +131,8 @@ export function useSpeech(onDone: (text: string) => void) {
       setFinishing(false)
       setShare(null)
       setText("")
-      if (all || !failed) done.current(all)
+      if (!all && noDownload && soundWithoutWords > 0 && !failed) setProblem(PROBLEMS.download)
+      else if (all || !failed) done.current(all)
     }
     const fail = (problem: string) => {
       failed = true
@@ -173,6 +176,7 @@ export function useSpeech(onDone: (text: string) => void) {
         onFailed: () => {
           ears?.close()
           ears = null
+          noDownload = true
           setShare(null)
           if (!begun) return // the browser's own has not started yet; `begin` sees what there is
           if (!browser && wanted) fail(Speech ? PROBLEMS.stopped : PROBLEMS.network)

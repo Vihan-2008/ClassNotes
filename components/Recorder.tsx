@@ -49,6 +49,7 @@ export default function Recorder({ text, marked, waiting, finishing, share, wron
   const notice = waiting ? null
     : problem ? [problem]
     : wrong === "silent" ? [`No sound is coming from ${mic.name || "the microphone"}.`, `Check that it is not muted, also on the microphone itself${mics.length > 1 ? ", or choose another one above" : ""}.`]
+    : wrong === "no-download" ? ["Nothing is being written.", "The download that turns speech into words did not arrive. Check your internet, then stop and record again."]
     : wrong === "no-words" && share === null ? ["There is sound, but no words are coming.", "Speak a little closer to the microphone. If that does not help, check your internet."]
     : null
 

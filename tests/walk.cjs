@@ -147,7 +147,7 @@ async function listen(b, W, H, tag) {
   await shot('hears');
 
   await p.evaluate(() => (window.volume.laptop = 0.02)); // a quiet voice counts too
-  await notice.getByText('There is sound, but no words are coming.').waitFor();
+  await notice.getByText('Nothing is being written.').waitFor();
   await shot('no-words');
   await p.evaluate(() => say('at last'));
   await notice.waitFor({ state: 'detached' });
@@ -339,6 +339,12 @@ async function walk(b, W, H, tag) {
   ok('subject joins the one there', (await notes())[0].subject === 'Physics', (await notes())[0].subject);
 
   // record
+  if (await p.evaluate(() => matchMedia('(pointer: fine)').matches)) {
+    await btn('Record a note').click();
+    await p.waitForFunction(() => +document.querySelector('[data-bars]')?.dataset.bars > 0);
+    await btn('Stop').click();
+    await p.getByText('Nothing was written: the download').waitFor();
+  }
   await p.evaluate(() => (window.volume.desk = 0));
   await btn('Record a note').click();
   await btn('Stop').click();

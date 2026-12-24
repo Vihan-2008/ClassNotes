@@ -89,8 +89,9 @@ export const tidy = (label: string) => {
 }
 
 /** What to tell the person, from what was heard so far. All in seconds. */
-export function whatIsWrong(heard: { quiet: number; soundWithoutWords: number; words: boolean }) {
+export function whatIsWrong(heard: { quiet: number; soundWithoutWords: number; words: boolean; noDownload?: boolean }) {
   if (heard.quiet >= (heard.words ? 20 : 5)) return "silent"
+  if (heard.noDownload && heard.soundWithoutWords >= 5) return "no-download"
   if (heard.soundWithoutWords >= 15) return "no-words"
   return ""
 }
