@@ -58,6 +58,7 @@ export function useSpeech(onDone: (text: string) => void) {
     let looking: ReturnType<typeof setInterval> | undefined
     let over = false
     let wanted = true
+    let stopped = 0 // when
     let noDownload = false // the page's own did not arrive, so there is only the browser's
     let failed = false // the person is told what went wrong, and not also that no words were heard
 
@@ -137,7 +138,8 @@ export function useSpeech(onDone: (text: string) => void) {
     const fail = (problem: string) => {
       failed = true
       setProblem(problem)
-      stop()
+      if (wanted) stop()
+      else finish()
     }
 
     // The page's own has written everything heard so far, so it takes the place of the browser's.
@@ -250,8 +252,17 @@ export function useSpeech(onDone: (text: string) => void) {
 
     const stop = () => {
       if (over) return
-      if (!wanted) return finish() // pressed again: without waiting for the last words
+      if (!wanted) {
+        // Pressed again: without waiting for the last words. The second click of a double-click is not that.
+        if (Date.now() - stopped < 1000 || !confirm("Some of what you said is not written yet. Finish without it?") || over) return
+        if (!written().length) {
+          failed = true
+          setProblem("You finished before anything was written, so there is no note.")
+        }
+        return finish()
+      }
       wanted = false
+      stopped = Date.now()
       if (!begun) return finish()
       closeMicrophone()
       setFinishing(true)
@@ -332,6 +343,15 @@ export function useSpeech(onDone: (text: string) => void) {
   const clearProblem = useCallback(() => setProblem(""), [])
 
   useEffect(() => () => session.current?.drop(), [])
+
+  // Sound that is not written yet is only on this page, so the browser asks before leaving it.
+  const unwritten = recording && !waiting && (finishing || share !== null)
+  useEffect(() => {
+    if (!unwritten) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", ask)
+    return () => window.removeEventListener("beforeunload", ask)
+  }, [unwritten])
 
   return { recording, waiting, finishing, share, text, marked, wrong, bars, mic, mics, problem, clearProblem, start, stop, highlight, changeMicrophone }
 }
