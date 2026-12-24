@@ -172,7 +172,7 @@ export default function NotesApp() {
     }
   }
 
-  if (speech.recording) return <Recorder text={speech.text} marked={speech.marked} onHighlight={speech.highlight} onStop={speech.stop} />
+  if (speech.recording) return <Recorder {...speech} onChangeMicrophone={speech.changeMicrophone} onHighlight={speech.highlight} onStop={speech.stop} />
 
   const words = query.trim()
   const subjects = subjectsOf(notes)

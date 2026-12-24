@@ -11,22 +11,31 @@ const clock = (seconds: number) => {
 interface RecorderProps {
   text: string
   marked: boolean
+  waiting: boolean
+  wrong: string
+  bars: number | null
+  mic: { id: string; name: string }
+  mics: { id: string; name: string }[]
+  problem: string
+  onChangeMicrophone: (id: string) => void
   onHighlight: () => void
   onStop: () => void
 }
 
 /** The page while a class is being recorded: the words as they arrive, and a highlighter for the bits that matter. */
-export default function Recorder({ text, marked, onHighlight, onStop }: RecorderProps) {
+export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics, problem, onChangeMicrophone, onHighlight, onStop }: RecorderProps) {
   const [seconds, setSeconds] = useState(0)
   const words = useRef<HTMLDivElement>(null)
   const stop = useRef<HTMLButtonElement>(null)
 
+  useEffect(() => stop.current?.focus(), [])
+
   useEffect(() => {
-    stop.current?.focus()
+    if (waiting) return
     const started = Date.now()
     const tick = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 500)
     return () => clearInterval(tick)
-  }, [])
+  }, [waiting])
 
   // Follows the newest words, unless the person has scrolled back to read.
   const following = useRef(true)
@@ -34,12 +43,53 @@ export default function Recorder({ text, marked, onHighlight, onStop }: Recorder
     if (following.current && words.current) words.current.scrollTop = words.current.scrollHeight
   }, [text])
 
+  const notice = waiting ? null
+    : problem ? [problem]
+    : wrong === "silent" ? [`No sound is coming from ${mic.name || "the microphone"}.`, `Check that it is not muted. Some microphones have a mute button of their own${mics.length > 1 ? ". You can also choose another one above" : ""}.`]
+    : wrong === "no-words" ? ["There is sound, but no words are coming.", "Speak a little closer to the microphone. If that does not help, check your internet or open this page in Chrome."]
+    : null
+
   return (
     <section aria-label="Recording" className="flex h-dvh flex-col">
       <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-5 pt-6 md:pt-12">
-        <span aria-hidden className="listening size-4 rounded-full bg-danger" />
-        <h2 className="text-xl font-bold">Listening</h2>
+        {bars === null ? (
+          <span aria-hidden className="listening size-4 rounded-full bg-danger" />
+        ) : (
+          <span data-bars={bars} aria-hidden className="flex h-6 items-end gap-1">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <span key={n} style={{ height: `${20 * n}%` }} className={`w-1.5 rounded-sm ${n <= bars ? "bg-danger" : "bg-line"}`} />
+            ))}
+          </span>
+        )}
+        <h2 className="text-xl font-bold">{waiting ? "Opening the microphone" : "Listening"}</h2>
         <span role="timer" className="ml-auto text-xl font-bold tabular-nums">{clock(seconds)}</span>
+      </div>
+      {mic.name && (
+        <div className="mx-auto mt-1 w-full max-w-3xl px-5 text-soft">
+          {mics.length > 1 ? (
+            <label className="flex items-center gap-2">
+              <span className="shrink-0">Microphone</span>
+              <select
+                value={mics.some((m) => m.id === mic.id) ? mic.id : ""}
+                onChange={(e) => onChangeMicrophone(e.target.value)}
+                className="min-h-11 min-w-0 max-w-full truncate rounded-md border border-edge bg-page px-2 text-ink"
+              >
+                {!mics.some((m) => m.id === mic.id) && <option value="" disabled>{mic.name}</option>}
+                {mics.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="truncate">Microphone: {mic.name}</p>
+          )}
+        </div>
+      )}
+      <div role="status" className="mx-auto w-full max-w-3xl px-5">
+        {notice && (
+          <div data-notice className="mt-4 rounded-md bg-marker p-4 text-on-marker">
+            <p className="text-xl font-bold">{notice[0]}</p>
+            {notice[1] && <p className="mt-1">{notice[1]}</p>}
+          </div>
+        )}
       </div>
       <div
         ref={words}
@@ -51,7 +101,7 @@ export default function Recorder({ text, marked, onHighlight, onStop }: Recorder
         }}
         className="mx-auto my-5 w-full max-w-3xl flex-1 overflow-y-auto break-words px-5 text-2xl leading-relaxed md:text-3xl md:leading-relaxed"
       >
-        {text ? <Words text={text} /> : <p className="text-soft">Start speaking. Your words appear here.</p>}
+        {text ? <Words text={text} /> : !notice && <p className="text-soft">{waiting ? "If your browser asks, allow the microphone." : "Start speaking. Your words appear here."}</p>}
       </div>
       <div className="border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto flex max-w-3xl gap-3">

@@ -79,6 +79,98 @@ const seed = [
   { id: 2, date: 'Feb 12', title: 'An old note', content: 'Only words in content' },
 ];
 
+// Speech to text and two microphones, made up. Volumes are set with `volume[id]`.
+function pretend() {
+  window.SpeechRecognition = class {
+    start(track) {
+      window.__r = this;
+      window.listeningTo = track?.label;
+    }
+    stop() {
+      setTimeout(() => this.onend(), 10);
+    }
+    abort() {}
+  };
+  window.say = (...t) => window.__r.onresult({ results: t.map((x) => [{ transcript: x }]) });
+  window.volume = { desk: 0.3, laptop: 0.3 };
+  const names = { desk: 'Microphone (Desk Mic)', laptop: 'Microphone Array (Laptop)' };
+  navigator.mediaDevices.enumerateDevices = async () => [
+    { kind: 'audioinput', deviceId: 'default', label: 'Default - Microphone (Desk Mic)' },
+    ...Object.entries(names).map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label })),
+  ];
+  navigator.mediaDevices.getUserMedia = async ({ audio }) => {
+    if (window.refuse) throw new DOMException('no', window.refuse);
+    const id = audio.deviceId?.exact ?? 'desk';
+    const sound = new AudioContext();
+    const tone = sound.createOscillator();
+    const gain = sound.createGain();
+    const out = sound.createMediaStreamDestination();
+    tone.connect(gain).connect(out);
+    tone.start();
+    setInterval(() => (gain.gain.value = window.volume[id]), 50);
+    const track = out.stream.getAudioTracks()[0];
+    Object.defineProperty(track, 'label', { value: names[id] });
+    track.getSettings = () => ({ deviceId: id });
+    window.tracks = [...(window.tracks ?? []), track];
+    return out.stream;
+  };
+}
+
+// The microphone is silent, or changed, or refused, or the words do not come.
+async function listen(b, W, H, tag) {
+  const ok = check(tag);
+  const ctx = await b.newContext({ viewport: { width: W, height: H }, colorScheme: tag.includes('dark') ? 'dark' : 'light' });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(20000);
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.addInitScript(pretend);
+  const btn = (n) => p.getByRole('button', { name: n, exact: true });
+  const notice = p.locator('[data-notice]');
+  const shot = (n) => p.screenshot({ path: path.join(PICTURES, `${tag}-${n}.png`) });
+  await p.goto(U);
+  await p.waitForSelector('[data-empty]');
+
+  await p.evaluate(() => (window.volume.desk = 0));
+  await btn('Record a note').click();
+  await notice.getByText('No sound is coming from Desk Mic.').waitFor();
+  ok('silent: no bars', (await p.locator('[data-bars]').getAttribute('data-bars')) === '0');
+  await shot('silent');
+  ok('no sideways scroll', (await p.evaluate(() => document.documentElement.scrollWidth)) <= W);
+
+  await p.getByLabel('Microphone').selectOption({ label: 'Microphone Array (Laptop)' });
+  await notice.waitFor({ state: 'detached' });
+  await p.waitForFunction(() => window.listeningTo === 'Microphone Array (Laptop)');
+  await p.waitForFunction(() => +document.querySelector('[data-bars]').dataset.bars >= 4);
+  ok('the other microphone is let go', await p.evaluate(() => window.tracks[0].readyState === 'ended'));
+  await shot('hears');
+
+  await notice.getByText('There is sound, but no words are coming.').waitFor();
+  await shot('no-words');
+  await p.evaluate(() => say('at last'));
+  await notice.waitFor({ state: 'detached' });
+  await btn('Stop').click();
+  await p.waitForSelector('dialog[open]');
+  ok('microphone off after Stop', await p.evaluate(() => window.tracks.every((t) => t.readyState === 'ended')));
+  await btn('Save note').click();
+
+  await btn('Record a note').click();
+  await p.waitForFunction(() => window.listeningTo === 'Microphone Array (Laptop)');
+  ok('the choice is remembered', true);
+  await p.evaluate(() => say('before it was pulled out'));
+  await p.evaluate(() => window.tracks.at(-1).onended());
+  await p.waitForSelector('dialog[open]');
+  ok('unplugged: the words are kept', (await p.locator('dialog textarea').first().inputValue()).includes('before it was pulled out'));
+  await btn('Save note').click();
+
+  await p.evaluate(() => (window.refuse = 'NotAllowedError'));
+  await btn('Record a note').click();
+  await p.getByText('The microphone is blocked.').waitFor();
+  ok('refused: back at the notes', (await p.locator('[data-live]').count()) === 0);
+  ok('no page errors', !errs.length, errs.join(' | '));
+  await ctx.close();
+}
+
 async function walk(b, W, H, tag) {
   const ok = check(tag);
   const ctx = await b.newContext({
@@ -99,18 +191,7 @@ async function walk(b, W, H, tag) {
     dialogs.push(d.message());
     answer ? d.accept() : d.dismiss();
   });
-  await p.addInitScript(() => {
-    window.SpeechRecognition = class {
-      start() {
-        window.__r = this;
-      }
-      stop() {
-        setTimeout(() => this.onend(), 10);
-      }
-      abort() {}
-    };
-    window.say = (...t) => window.__r.onresult({ results: t.map((x) => [{ transcript: x }]) });
-  });
+  await p.addInitScript(pretend);
   const shot = (n, full) => p.screenshot({ path: path.join(PICTURES, `${tag}-${n}.png`), fullPage: !!full });
   const btn = (n) => p.getByRole('button', { name: n, exact: true });
   const notes = () => p.evaluate(() => JSON.parse(localStorage.getItem('notes') || '[]'));
@@ -282,12 +363,20 @@ const WALKS = [
   [1366, 768, 'computer'],
   [390, 844, 'phone'],
 ];
+const LISTENS = [
+  [1366, 768, 'listening'],
+  [390, 700, 'listening-small-dark'],
+];
 (async () => {
   mkdirSync(PICTURES, { recursive: true });
   const server = await serve();
   const b = await browser();
   try {
-    await Promise.all(WALKS.map((w) => walk(b, ...w).catch((e) => check(w.at(-1))('went all the way through', false, e.message.slice(0, 700)))));
+    await Promise.all(
+      [...WALKS.map((w) => [walk, w]), ...LISTENS.map((w) => [listen, w])].map(([go, w]) =>
+        go(b, ...w).catch((e) => check(w.at(-1))('went all the way through', false, e.message.slice(0, 700))),
+      ),
+    );
   } finally {
     await b.close();
     server.kill();
