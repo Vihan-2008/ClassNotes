@@ -1,6 +1,0 @@
-{
-  "name": "nothing",
-  "version": "1.0.0",
-  "description": "Stands in for parts of the speech library that only a server would use, about 300 MB of them.",
-  "main": "index.js"
-}

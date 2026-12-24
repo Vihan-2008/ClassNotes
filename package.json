@@ -25,9 +25,6 @@
   },
   "overrides": {
     "postcss": "$postcss",
-    "onnxruntime-node": "file:./nothing",
-    "@huggingface/transformers": {
-      "sharp": "file:./nothing"
-    }
+    "onnxruntime-node": "npm:onnxruntime-common@1.31.0-dev.20260911-2a43ec07e"
   }
 }
