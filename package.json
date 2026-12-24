@@ -6,9 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --experimental-strip-types --test tests/notes.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "lucide-react": "^0.454.0",
     "next": "15.5.31",
     "react": "^18",
@@ -23,6 +24,7 @@
     "typescript": "^5"
   },
   "overrides": {
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "onnxruntime-node": "npm:onnxruntime-common@1.31.0-dev.20260911-2a43ec07e"
   }
 }

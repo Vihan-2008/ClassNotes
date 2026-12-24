@@ -14,25 +14,42 @@ import { useSpeech } from "./useSpeech"
 type Editing = { note?: Note; written?: NoteFields }
 
 // What is being written, kept as it grows, so a flat battery or a closed tab does not take a whole class with it.
+// Each has a place of its own, named after when it was begun, so that no recording or other tab writes over another.
 const DRAFT = "notes-draft"
-type Draft = { id?: number; written: NoteFields }
+type Draft = { key: string; id?: number; written: NoteFields }
 
-const keepDraft = (draft: Draft | null) => {
+const keepDraft = (key: string, draft: Omit<Draft, "key"> | null) => {
   try {
-    if (draft) localStorage.setItem(DRAFT, JSON.stringify(draft))
-    else localStorage.removeItem(DRAFT)
+    if (draft) localStorage.setItem(key, JSON.stringify(draft))
+    else localStorage.removeItem(key)
   } catch {
     // Full or turned off. Saving the note itself says so.
   }
 }
 
-const readDraft = (): Draft | null => {
+const readDrafts = (except: string): Draft[] => {
   try {
-    const draft = JSON.parse(localStorage.getItem(DRAFT) ?? "null")
-    return typeof draft?.written?.title === "string" ? draft : null
+    return Object.keys(localStorage).filter((key) => key.startsWith(DRAFT) && key !== except).sort().flatMap((key) => {
+      try {
+        const draft = JSON.parse(localStorage.getItem(key)!)
+        return typeof draft?.written?.title === "string" ? [{ ...draft, key }] : []
+      } catch {
+        return []
+      }
+    })
   } catch {
-    return null
+    return []
   }
+}
+
+/** When it was begun and how it starts, to tell one from another. */
+const aboutDraft = ({ key, written }: Draft) => {
+  const begun = Number(key.slice(DRAFT.length + 1))
+  const words = withoutMarks(written.description || written.additionalNotes || written.homework || "").trim()
+  return [
+    begun ? new Date(begun).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : showDate(written.date),
+    words && `“${words.length > 90 ? `${words.slice(0, 90).trimEnd()}…` : words}”`,
+  ].filter(Boolean).join(": ")
 }
 
 const spokenNote = (text: string, subject: string): NoteFields => ({ title: "Spoken note", date: dayOf(new Date()), subject, description: text })
@@ -44,19 +61,30 @@ export default function NotesApp() {
   const [notes, setNotes] = useState<Note[] | null>(null) // null until the browser's copy has been read
   const [query, setQuery] = useState("")
   const [subject, setSubject] = useState("") // only this one is listed; empty for all
-  const [draft, setDraft] = useState<Draft | null>(null) // left over from last time
+  const [drafts, setDrafts] = useState<Draft[]>([]) // left over from last time
   const [ticked, setTicked] = useState<number[]>([]) // stay in the list for now, so a slip can be put right
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleted, setDeleted] = useState<{ note: Note; at: number }[]>([]) // the last one is undone first
   const [message, setMessage] = useState("")
   const [justSaved, setJustSaved] = useState<number | null>(null)
   const [copied, setCopied] = useState<number | null>(null)
+  const writing = useRef("") // the key of the draft being written here
   const undo = useRef<HTMLButtonElement>(null)
   const copyFile = useRef<HTMLInputElement>(null)
-  const speech = useSpeech((spoken) => setEditing({ written: spokenNote(spoken, subject) }))
+  const speech = useSpeech((spoken) => {
+    if (spoken) setEditing({ written: spokenNote(spoken, subject) })
+    else setMessage("No words were heard, so there is no note.")
+  })
+  const busy = speech.recording || !!editing
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    // Back at the list with nothing in focus: the next thing is most likely another recording.
+    if (wasBusy.current && !busy && document.activeElement === document.body) document.getElementById("record")?.focus()
+    wasBusy.current = busy
+  }, [busy])
 
   useEffect(() => {
-    if (speech.recording && speech.text) keepDraft({ written: spokenNote(speech.text, subject) })
+    if (speech.recording && speech.text) keepDraft(writing.current, { written: spokenNote(speech.text, subject) })
   }, [speech.recording, speech.text, subject])
 
   useEffect(() => {
@@ -69,12 +97,35 @@ export default function NotesApp() {
     }
     const changed = (e: StorageEvent) => {
       if (e.key === "notes" || e.key === null) load() // another tab saved
+      if (!e.key || e.key.startsWith(DRAFT)) setDrafts(readDrafts(writing.current))
     }
     load()
-    setDraft(readDraft())
+    setDrafts(readDrafts(""))
     window.addEventListener("storage", changed)
     return () => window.removeEventListener("storage", changed)
   }, [])
+
+  const begin = () => {
+    writing.current = `${DRAFT}-${Date.now()}`
+  }
+
+  const finished = () => {
+    keepDraft(writing.current, null)
+    writing.current = ""
+    setEditing(null)
+  }
+
+  const carryOn = (draft: Draft) => {
+    writing.current = draft.key
+    setDrafts(drafts.filter((d) => d !== draft))
+    setEditing({ note: notes?.find((n) => n.id === draft.id), written: draft.written })
+  }
+
+  const throwAway = (draft: Draft) => {
+    if (!window.confirm(`Throw these words away? This cannot be undone.\n\n${aboutDraft(draft)}`)) return
+    keepDraft(draft.key, null)
+    setDrafts(drafts.filter((d) => d !== draft))
+  }
 
   // Shows the change only if the browser really kept it.
   const save = (next: Note[]) => {
@@ -131,8 +182,7 @@ export default function NotesApp() {
     // A note deleted in another tab meanwhile comes back, so that what was just written is kept.
     const next = notes.some((n) => n.id === note.id) ? notes.map((n) => (n.id === note.id ? note : n)) : [note, ...notes]
     if (save(next)) {
-      keepDraft(null)
-      setEditing(null)
+      finished()
       setJustSaved(note.id)
       show(note)
     } else window.alert("The note could not be saved. This browser's storage is full or turned off. Copy your text before closing.")
@@ -172,7 +222,7 @@ export default function NotesApp() {
     }
   }
 
-  if (speech.recording) return <Recorder text={speech.text} marked={speech.marked} onHighlight={speech.highlight} onStop={speech.stop} />
+  if (speech.recording) return <Recorder {...speech} onChangeMicrophone={speech.changeMicrophone} onHighlight={speech.highlight} onStop={speech.stop} />
 
   const words = query.trim()
   const subjects = subjectsOf(notes)
@@ -202,11 +252,11 @@ export default function NotesApp() {
         <div className="no-print fixed inset-x-0 bottom-0 z-10 border-t border-line bg-page px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-3 md:border-0 md:p-0">
           {speech.problem && <p role="alert" className="mb-3 text-danger">{speech.problem}</p>}
           <div className="flex gap-3 md:flex-col">
-            <button id="record" onClick={speech.start} className={`${bigButton} flex-1 bg-marker text-on-marker hover:brightness-95`}>
+            <button id="record" onClick={() => { setMessage(""); begin(); speech.start() }} className={`${bigButton} flex-1 bg-marker text-on-marker hover:brightness-95`}>
               <Mic aria-hidden className="size-5" />
               Record a note
             </button>
-            <button onClick={() => { speech.clearProblem(); setEditing({}) }} className={`${bigButton} border border-edge hover:bg-sheet`}>
+            <button onClick={() => { speech.clearProblem(); begin(); setEditing({}) }} className={`${bigButton} border border-edge hover:bg-sheet`}>
               Write a note
             </button>
           </div>
@@ -246,32 +296,26 @@ export default function NotesApp() {
           )}
         </div>
 
-        {draft && !editing && !speech.recording && (
-          <div data-draft className="no-print mb-6 rounded-md bg-sheet p-4">
+        {!editing && drafts.map((draft) => (
+          <div key={draft.key} data-draft className="no-print mb-6 rounded-md bg-sheet p-4">
             <p><b>“{draft.written.title || "A note"}” was not saved last time.</b> The words are still here.</p>
+            <p className="mt-1 break-words text-soft">{aboutDraft(draft)}</p>
             <div className="mt-2 flex gap-2">
               <button
-                onClick={() => {
-                  setEditing({ note: notes.find((n) => n.id === draft.id), written: draft.written })
-                  setDraft(null)
-                }}
+                onClick={() => carryOn(draft)}
                 className="min-h-11 rounded-md bg-marker px-4 font-bold text-on-marker hover:brightness-95"
               >
                 Carry on with it
               </button>
               <button
-                onClick={() => {
-                  if (!window.confirm("Throw these words away? This cannot be undone.")) return
-                  keepDraft(null)
-                  setDraft(null)
-                }}
+                onClick={() => throwAway(draft)}
                 className="min-h-11 rounded-md px-4 font-bold hover:bg-page"
               >
                 Throw away
               </button>
             </div>
           </div>
-        )}
+        ))}
 
         {homework.length > 0 && (
           <section aria-labelledby="todo" className="no-print mb-10">
@@ -301,7 +345,7 @@ export default function NotesApp() {
               subjects={subjects}
               justSaved={note.id === justSaved}
               copied={note.id === copied}
-              onEdit={() => setEditing({ note })}
+              onEdit={() => { begin(); setEditing({ note }) }}
               onShare={() => share(note)}
               onDelete={() => deleteNote(note)}
               onTick={tick}
@@ -336,11 +380,8 @@ export default function NotesApp() {
           written={editing.written}
           subject={subject}
           subjects={subjects}
-          onWrite={(written) => keepDraft({ id: editing.note?.id, written })}
-          onClose={() => {
-            keepDraft(null)
-            setEditing(null)
-          }}
+          onWrite={(written) => keepDraft(writing.current, { id: editing.note?.id, written })}
+          onClose={finished}
           onSave={saveNote}
         />
       )}
