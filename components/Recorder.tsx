@@ -45,7 +45,7 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
 
   const notice = waiting ? null
     : problem ? [problem]
-    : wrong === "silent" ? [`No sound is coming from ${mic.name || "the microphone"}.`, `Check that it is not muted. Some microphones have a mute button of their own${mics.length > 1 ? ". You can also choose another one above" : ""}.`]
+    : wrong === "silent" ? [`No sound is coming from ${mic.name || "the microphone"}.`, `Check that it is not muted, also on the microphone itself${mics.length > 1 ? ", or choose another one above" : ""}.`]
     : wrong === "no-words" ? ["There is sound, but no words are coming.", "Speak a little closer to the microphone. If that does not help, check your internet or open this page in Chrome."]
     : null
 

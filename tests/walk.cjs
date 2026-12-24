@@ -167,7 +167,7 @@ async function listen(b, W, H, tag) {
   await btn('Record a note').click();
   await p.waitForFunction(() => window.listeningTo);
   await p.evaluate(() => say('the first class'));
-  await p.waitForFunction(() => localStorage.getItem('notes-draft')?.includes('the first class'));
+  await p.waitForFunction(() => Object.keys(localStorage).filter((k) => k.startsWith('notes-draft')).map((k) => localStorage.getItem(k)).join().includes('the first class'));
   await p.reload();
   await p.waitForSelector('[data-draft]');
   await btn('Record a note').click();
@@ -189,6 +189,29 @@ async function listen(b, W, H, tag) {
   await p.waitForSelector('.note');
   await p.waitForTimeout(200);
   ok('saved, and not offered again', (await p.locator('[data-draft]').count()) === 0);
+
+  // Another tab that was open all along does not write over it either, and one from the version before is still found.
+  const other = await ctx.newPage();
+  await other.addInitScript(pretend);
+  await other.goto(U);
+  await other.waitForSelector('.note');
+  await p.evaluate(() => localStorage.setItem('notes-draft', JSON.stringify({ written: { title: 'Old', date: '2026-12-01', description: 'from before' } })));
+  await btn('Record a note').click();
+  await p.waitForFunction(() => window.listeningTo);
+  await p.evaluate(() => say('in the first tab'));
+  await other.getByText('in the first tab').waitFor();
+  await p.reload();
+  await other.getByRole('button', { name: 'Record a note', exact: true }).click();
+  await other.waitForFunction(() => window.listeningTo);
+  await other.evaluate(() => say('in the second tab'));
+  await other.getByRole('button', { name: 'Stop', exact: true }).click();
+  await other.getByRole('button', { name: 'Save note', exact: true }).click();
+  await p.reload();
+  await p.waitForSelector('[data-draft]');
+  const left = (await p.locator('[data-draft]').allInnerTexts()).join();
+  ok('both are kept, the saved one is not offered', left.includes('in the first tab') && left.includes('from before') && !left.includes('in the second'), left);
+  await shot('left-over');
+  await other.close();
 
   await p.evaluate(() => (window.refuse = 'NotAllowedError'));
   await btn('Record a note').click();
@@ -299,7 +322,7 @@ async function walk(b, W, H, tag) {
   );
   await btn('Save note').click();
   await p.waitForTimeout(150);
-  ok('saved, draft gone', (await notes())[0].title === 'Newton' && (await p.evaluate(() => localStorage.getItem('notes-draft'))) === null);
+  ok('saved, draft gone', (await notes())[0].title === 'Newton' && (await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('notes-draft')).map((k) => localStorage.getItem(k)).join())) === '');
   await shot('saved');
   await p.reload();
   await p.waitForSelector('.note');
@@ -326,7 +349,7 @@ async function walk(b, W, H, tag) {
   await p.evaluate(() => window.__r.onend());
   await p.evaluate(() => say('rivers carry it back'));
   await p.waitForTimeout(100);
-  ok('kept while recording', (await p.evaluate(() => localStorage.getItem('notes-draft'))).includes('rivers carry it back'));
+  ok('kept while recording', (await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('notes-draft')).map((k) => localStorage.getItem(k)).join())).includes('rivers carry it back'));
   await btn('Stop').click();
   await p.waitForSelector('dialog[open]');
   ok(
