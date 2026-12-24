@@ -16,8 +16,8 @@ test("says there is no sound soon at the start, and only after a long silence on
 })
 
 test("says when someone talks and nothing is written", () => {
-  assert.equal(whatIsWrong({ quiet: 0, loudWithoutWords: 9, words: true }), "")
-  assert.equal(whatIsWrong({ quiet: 0, loudWithoutWords: 10, words: false }), "no-words")
+  assert.equal(whatIsWrong({ quiet: 0, loudWithoutWords: 14, words: true }), "")
+  assert.equal(whatIsWrong({ quiet: 0, loudWithoutWords: 15, words: false }), "no-words")
 })
 
 test("louder is more bars", () => {

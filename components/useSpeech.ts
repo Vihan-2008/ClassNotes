@@ -13,7 +13,7 @@ const PROBLEMS: Record<string, string> = {
 // What the browser calls it when a microphone does not open.
 const NOT_OPENED: Record<string, string> = { NotAllowedError: "not-allowed", NotFoundError: "audio-capture", NotReadableError: "busy" }
 
-/** Turns speech into text until `stop`. `onDone` gets everything that was heard, also when recording ends by itself. */
+/** Turns speech into text until `stop`. `onDone` gets everything that was heard, also when recording ends by itself; nothing if there were no words. */
 export function useSpeech(onDone: (text: string) => void) {
   const [recording, setRecording] = useState(false)
   const [text, setText] = useState("")
@@ -93,7 +93,7 @@ export function useSpeech(onDone: (text: string) => void) {
       microphone?.close()
       microphone = opened
       opened.track.onended = () => {
-        setProblem(PROBLEMS.unplugged)
+        fail(PROBLEMS.unplugged)
         stop()
       }
       setMic({ id: opened.track.getSettings().deviceId ?? "", name: tidy(opened.track.label) })
@@ -104,13 +104,17 @@ export function useSpeech(onDone: (text: string) => void) {
       microphone?.close()
       microphone = null
     }
+    const fail = (problem: string) => {
+      r.failed = true // the person is told this, and not also that no words were heard
+      setProblem(problem)
+    }
     const finish = () => {
       r.close()
       speech.current = null
       setRecording(false)
       setWaiting(false)
       setText("")
-      if (earlier) done.current(earlier)
+      if (earlier || !r.failed) done.current(earlier)
     }
     r.finish = finish
     r.change = async (id: string) => {
@@ -119,6 +123,7 @@ export function useSpeech(onDone: (text: string) => void) {
       setProblem("")
       try {
         await open()
+        words = false // so a silent one is noticed soon
         startOver()
         r.stop() // `onend` starts it again, with the new one
       } catch {
@@ -140,7 +145,7 @@ export function useSpeech(onDone: (text: string) => void) {
     }
     r.onerror = (event: any) => {
       if (event.error === "no-speech" || event.error === "aborted") return // `look` tells the person when it goes on
-      setProblem(PROBLEMS[event.error] || "Recording stopped unexpectedly. Try again.")
+      fail(PROBLEMS[event.error] || "Recording stopped unexpectedly. Try again.")
       r.wanted = false
     }
     // Without a measurement, the browser's own word for it.
@@ -162,7 +167,7 @@ export function useSpeech(onDone: (text: string) => void) {
           listen()
           return
         } catch {
-          setProblem("Recording stopped unexpectedly. Try again.")
+          fail("Recording stopped unexpectedly. Try again.")
         }
       }
       finish()
@@ -182,7 +187,7 @@ export function useSpeech(onDone: (text: string) => void) {
         looking = setInterval(look, 100)
         setWaiting(false)
       } catch {
-        setProblem("Recording could not start. Try again.")
+        fail("Recording could not start. Try again.")
         finish()
       }
     }
@@ -193,7 +198,7 @@ export function useSpeech(onDone: (text: string) => void) {
       () => speech.current === r && r.wanted && begin(),
       (error) => {
         if (speech.current !== r) return
-        setProblem(PROBLEMS[NOT_OPENED[error.name]] || PROBLEMS.busy)
+        fail(PROBLEMS[NOT_OPENED[error.name]] || PROBLEMS.busy)
         finish()
       },
     )

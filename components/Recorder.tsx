@@ -41,7 +41,7 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
   const following = useRef(true)
   useEffect(() => {
     if (following.current && words.current) words.current.scrollTop = words.current.scrollHeight
-  }, [text])
+  }, [text, wrong, problem]) // a notice makes less room for them
 
   const notice = waiting ? null
     : problem ? [problem]
@@ -94,7 +94,7 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
       <div
         ref={words}
         data-live
-        tabIndex={0}
+        tabIndex={text ? 0 : undefined}
         onScroll={(e) => {
           const box = e.currentTarget
           following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40

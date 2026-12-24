@@ -26,13 +26,27 @@ const keepDraft = (draft: Draft | null) => {
   }
 }
 
-const readDraft = (): Draft | null => {
+// Older ones the person has not dealt with yet. They wait here, out of the way of the next recording.
+const WAITING = "notes-drafts"
+const keepWaiting = (drafts: Draft[]) => {
   try {
-    const draft = JSON.parse(localStorage.getItem(DRAFT) ?? "null")
-    return typeof draft?.written?.title === "string" ? draft : null
+    if (drafts.length) localStorage.setItem(WAITING, JSON.stringify(drafts))
+    else localStorage.removeItem(WAITING)
+    return true
   } catch {
-    return null
+    return false
   }
+}
+
+const readDrafts = (): Draft[] => {
+  const read = (key: string) => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "null")
+    } catch {
+      return null
+    }
+  }
+  return [read(WAITING), read(DRAFT)].flat().filter((draft) => typeof draft?.written?.title === "string")
 }
 
 const spokenNote = (text: string, subject: string): NoteFields => ({ title: "Spoken note", date: dayOf(new Date()), subject, description: text })
@@ -44,7 +58,7 @@ export default function NotesApp() {
   const [notes, setNotes] = useState<Note[] | null>(null) // null until the browser's copy has been read
   const [query, setQuery] = useState("")
   const [subject, setSubject] = useState("") // only this one is listed; empty for all
-  const [draft, setDraft] = useState<Draft | null>(null) // left over from last time
+  const [drafts, setDrafts] = useState<Draft[]>([]) // left over from last time
   const [ticked, setTicked] = useState<number[]>([]) // stay in the list for now, so a slip can be put right
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleted, setDeleted] = useState<{ note: Note; at: number }[]>([]) // the last one is undone first
@@ -53,7 +67,17 @@ export default function NotesApp() {
   const [copied, setCopied] = useState<number | null>(null)
   const undo = useRef<HTMLButtonElement>(null)
   const copyFile = useRef<HTMLInputElement>(null)
-  const speech = useSpeech((spoken) => setEditing({ written: spokenNote(spoken, subject) }))
+  const speech = useSpeech((spoken) => {
+    if (spoken) setEditing({ written: spokenNote(spoken, subject) })
+    else setMessage("No words were heard, so there is no note.")
+  })
+  const busy = speech.recording || !!editing
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    // Back at the list with nothing in focus: the next thing is most likely another recording.
+    if (wasBusy.current && !busy && document.activeElement === document.body) document.getElementById("record")?.focus()
+    wasBusy.current = busy
+  }, [busy])
 
   useEffect(() => {
     if (speech.recording && speech.text) keepDraft({ written: spokenNote(speech.text, subject) })
@@ -71,10 +95,31 @@ export default function NotesApp() {
       if (e.key === "notes" || e.key === null) load() // another tab saved
     }
     load()
-    setDraft(readDraft())
+    setDrafts(readDrafts())
     window.addEventListener("storage", changed)
     return () => window.removeEventListener("storage", changed)
   }, [])
+
+  // Before anything new is written, so that it does not take the place of words that are still waiting.
+  const setAside = () => {
+    if (drafts.length && keepWaiting(drafts)) keepDraft(null)
+  }
+
+  const carryOn = (draft: Draft) => {
+    const others = drafts.filter((d) => d !== draft)
+    setAside()
+    keepDraft(draft)
+    keepWaiting(others)
+    setDrafts(others)
+    setEditing({ note: notes?.find((n) => n.id === draft.id), written: draft.written })
+  }
+
+  const throwAway = (draft: Draft) => {
+    if (!window.confirm("Throw these words away? This cannot be undone.")) return
+    const others = drafts.filter((d) => d !== draft)
+    if (keepWaiting(others)) keepDraft(null)
+    setDrafts(others)
+  }
 
   // Shows the change only if the browser really kept it.
   const save = (next: Note[]) => {
@@ -202,11 +247,11 @@ export default function NotesApp() {
         <div className="no-print fixed inset-x-0 bottom-0 z-10 border-t border-line bg-page px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:static md:mt-3 md:border-0 md:p-0">
           {speech.problem && <p role="alert" className="mb-3 text-danger">{speech.problem}</p>}
           <div className="flex gap-3 md:flex-col">
-            <button id="record" onClick={speech.start} className={`${bigButton} flex-1 bg-marker text-on-marker hover:brightness-95`}>
+            <button id="record" onClick={() => { setMessage(""); setAside(); speech.start() }} className={`${bigButton} flex-1 bg-marker text-on-marker hover:brightness-95`}>
               <Mic aria-hidden className="size-5" />
               Record a note
             </button>
-            <button onClick={() => { speech.clearProblem(); setEditing({}) }} className={`${bigButton} border border-edge hover:bg-sheet`}>
+            <button onClick={() => { speech.clearProblem(); setAside(); setEditing({}) }} className={`${bigButton} border border-edge hover:bg-sheet`}>
               Write a note
             </button>
           </div>
@@ -246,32 +291,25 @@ export default function NotesApp() {
           )}
         </div>
 
-        {draft && !editing && !speech.recording && (
-          <div data-draft className="no-print mb-6 rounded-md bg-sheet p-4">
+        {!editing && drafts.map((draft, i) => (
+          <div key={i} data-draft className="no-print mb-6 rounded-md bg-sheet p-4">
             <p><b>“{draft.written.title || "A note"}” was not saved last time.</b> The words are still here.</p>
             <div className="mt-2 flex gap-2">
               <button
-                onClick={() => {
-                  setEditing({ note: notes.find((n) => n.id === draft.id), written: draft.written })
-                  setDraft(null)
-                }}
+                onClick={() => carryOn(draft)}
                 className="min-h-11 rounded-md bg-marker px-4 font-bold text-on-marker hover:brightness-95"
               >
                 Carry on with it
               </button>
               <button
-                onClick={() => {
-                  if (!window.confirm("Throw these words away? This cannot be undone.")) return
-                  keepDraft(null)
-                  setDraft(null)
-                }}
+                onClick={() => throwAway(draft)}
                 className="min-h-11 rounded-md px-4 font-bold hover:bg-page"
               >
                 Throw away
               </button>
             </div>
           </div>
-        )}
+        ))}
 
         {homework.length > 0 && (
           <section aria-labelledby="todo" className="no-print mb-10">
@@ -301,7 +339,7 @@ export default function NotesApp() {
               subjects={subjects}
               justSaved={note.id === justSaved}
               copied={note.id === copied}
-              onEdit={() => setEditing({ note })}
+              onEdit={() => { setAside(); setEditing({ note }) }}
               onShare={() => share(note)}
               onDelete={() => deleteNote(note)}
               onTick={tick}

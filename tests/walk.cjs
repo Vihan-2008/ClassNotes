@@ -163,6 +163,33 @@ async function listen(b, W, H, tag) {
   ok('unplugged: the words are kept', (await p.locator('dialog textarea').first().inputValue()).includes('before it was pulled out'));
   await btn('Save note').click();
 
+  // A second recording leaves the words of an unsaved first one alone.
+  await btn('Record a note').click();
+  await p.waitForFunction(() => window.listeningTo);
+  await p.evaluate(() => say('the first class'));
+  await p.waitForFunction(() => localStorage.getItem('notes-draft')?.includes('the first class'));
+  await p.reload();
+  await p.waitForSelector('[data-draft]');
+  await btn('Record a note').click();
+  await p.waitForFunction(() => window.listeningTo);
+  await p.evaluate(() => say('the second class'));
+  await btn('Stop').click();
+  await btn('Save note').click();
+  await p.reload();
+  await p.waitForSelector('[data-draft]');
+  ok('one is left over', (await p.locator('[data-draft]').count()) === 1);
+  await btn('Carry on with it').click();
+  ok('the first class is still there', (await p.locator('#description').inputValue()) === 'the first class');
+  p.on('dialog', (d) => d.accept());
+  await p.reload();
+  await btn('Carry on with it').click();
+  ok('also after closing the page halfway', (await p.locator('#description').inputValue()) === 'the first class');
+  await btn('Save note').click();
+  await p.reload();
+  await p.waitForSelector('.note');
+  await p.waitForTimeout(200);
+  ok('saved, and not offered again', (await p.locator('[data-draft]').count()) === 0);
+
   await p.evaluate(() => (window.refuse = 'NotAllowedError'));
   await btn('Record a note').click();
   await p.getByText('The microphone is blocked.').waitFor();
@@ -283,6 +310,10 @@ async function walk(b, W, H, tag) {
   ok('subject joins the one there', (await notes())[0].subject === 'Physics', (await notes())[0].subject);
 
   // record
+  await btn('Record a note').click();
+  await btn('Stop').click();
+  await p.getByText('No words were heard').waitFor();
+  ok('focus back on Record', (await p.evaluate(() => document.activeElement.id)) === 'record');
   await btn('Record a note').click();
   await p.waitForSelector('[data-live]');
   ok('focus on Stop', (await p.evaluate(() => document.activeElement.innerText.trim())) === 'Stop');
