@@ -9,15 +9,15 @@ test("a microphone is called what is written on it", () => {
 })
 
 test("says there is no sound soon at the start, and only after a long silence once words have come", () => {
-  assert.equal(whatIsWrong({ quiet: 4, loudWithoutWords: 0, words: false }), "")
-  assert.equal(whatIsWrong({ quiet: 5, loudWithoutWords: 0, words: false }), "silent")
-  assert.equal(whatIsWrong({ quiet: 19, loudWithoutWords: 0, words: true }), "")
-  assert.equal(whatIsWrong({ quiet: 20, loudWithoutWords: 0, words: true }), "silent")
+  assert.equal(whatIsWrong({ quiet: 4, soundWithoutWords: 0, words: false }), "")
+  assert.equal(whatIsWrong({ quiet: 5, soundWithoutWords: 0, words: false }), "silent")
+  assert.equal(whatIsWrong({ quiet: 19, soundWithoutWords: 0, words: true }), "")
+  assert.equal(whatIsWrong({ quiet: 20, soundWithoutWords: 0, words: true }), "silent")
 })
 
 test("says when someone talks and nothing is written", () => {
-  assert.equal(whatIsWrong({ quiet: 0, loudWithoutWords: 14, words: true }), "")
-  assert.equal(whatIsWrong({ quiet: 0, loudWithoutWords: 15, words: false }), "no-words")
+  assert.equal(whatIsWrong({ quiet: 0, soundWithoutWords: 14, words: true }), "")
+  assert.equal(whatIsWrong({ quiet: 0, soundWithoutWords: 15, words: false }), "no-words")
 })
 
 test("louder is more bars", () => {

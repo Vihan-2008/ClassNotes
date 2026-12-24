@@ -87,7 +87,7 @@ function pretend() {
       window.listeningTo = track?.label;
     }
     stop() {
-      setTimeout(() => this.onend(), 10);
+      setTimeout(() => this.onend?.(), 10);
     }
     abort() {}
   };
@@ -120,6 +120,7 @@ function pretend() {
 async function listen(b, W, H, tag) {
   const ok = check(tag);
   const ctx = await b.newContext({ viewport: { width: W, height: H }, colorScheme: tag.includes('dark') ? 'dark' : 'light' });
+  await noDownload(ctx);
   const p = await ctx.newPage();
   p.setDefaultTimeout(20000);
   const errs = [];
@@ -140,11 +141,12 @@ async function listen(b, W, H, tag) {
 
   await p.getByLabel('Microphone').selectOption({ label: 'Microphone Array (Laptop)' });
   await notice.waitFor({ state: 'detached' });
-  await p.waitForFunction(() => window.listeningTo === 'Microphone Array (Laptop)');
+  await p.waitForFunction(() => window.listeningTo && document.querySelector('select')?.value === 'laptop');
   await p.waitForFunction(() => +document.querySelector('[data-bars]').dataset.bars >= 4);
   ok('the other microphone is let go', await p.evaluate(() => window.tracks[0].readyState === 'ended'));
   await shot('hears');
 
+  await p.evaluate(() => (window.volume.laptop = 0.02)); // a quiet voice counts too
   await notice.getByText('There is sound, but no words are coming.').waitFor();
   await shot('no-words');
   await p.evaluate(() => say('at last'));
@@ -155,7 +157,7 @@ async function listen(b, W, H, tag) {
   await btn('Save note').click();
 
   await btn('Record a note').click();
-  await p.waitForFunction(() => window.listeningTo === 'Microphone Array (Laptop)');
+  await p.waitForFunction(() => window.listeningTo && document.querySelector('select')?.value === 'laptop');
   ok('the choice is remembered', true);
   await p.evaluate(() => say('before it was pulled out'));
   await p.evaluate(() => window.tracks.at(-1).onended());
@@ -221,6 +223,9 @@ async function listen(b, W, H, tag) {
   await ctx.close();
 }
 
+// These walks are about the browser's own speech to text: the page's own cannot be downloaded.
+const noDownload = (ctx) => ctx.route(/huggingface\.co|hf\.co|jsdelivr/, (r) => r.abort());
+
 async function walk(b, W, H, tag) {
   const ok = check(tag);
   const ctx = await b.newContext({
@@ -230,6 +235,7 @@ async function walk(b, W, H, tag) {
     hasTouch: +W < 600,
   });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: U.slice(0, -1) });
+  await noDownload(ctx);
   const p = await ctx.newPage();
   p.setDefaultTimeout(15000);
   const errs = [];
@@ -333,9 +339,11 @@ async function walk(b, W, H, tag) {
   ok('subject joins the one there', (await notes())[0].subject === 'Physics', (await notes())[0].subject);
 
   // record
+  await p.evaluate(() => (window.volume.desk = 0));
   await btn('Record a note').click();
   await btn('Stop').click();
   await p.getByText('No words were heard').waitFor();
+  await p.evaluate(() => (window.volume.desk = 0.3));
   ok('focus back on Record', (await p.evaluate(() => document.activeElement.id)) === 'record');
   await btn('Record a note').click();
   await p.waitForSelector('[data-live]');

@@ -12,6 +12,8 @@ interface RecorderProps {
   text: string
   marked: boolean
   waiting: boolean
+  finishing: boolean
+  share: number | null
   wrong: string
   bars: number | null
   mic: { id: string; name: string }
@@ -23,7 +25,7 @@ interface RecorderProps {
 }
 
 /** The page while a class is being recorded: the words as they arrive, and a highlighter for the bits that matter. */
-export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics, problem, onChangeMicrophone, onHighlight, onStop }: RecorderProps) {
+export default function Recorder({ text, marked, waiting, finishing, share, wrong, bars, mic, mics, problem, onChangeMicrophone, onHighlight, onStop }: RecorderProps) {
   const [seconds, setSeconds] = useState(0)
   const words = useRef<HTMLDivElement>(null)
   const stop = useRef<HTMLButtonElement>(null)
@@ -31,11 +33,12 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
   useEffect(() => stop.current?.focus(), [])
 
   useEffect(() => {
-    if (waiting) return
+    if (waiting || finishing) return
+    const before = seconds
     const started = Date.now()
-    const tick = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 500)
+    const tick = setInterval(() => setSeconds(before + Math.floor((Date.now() - started) / 1000)), 500)
     return () => clearInterval(tick)
-  }, [waiting])
+  }, [waiting, finishing])
 
   // Follows the newest words, unless the person has scrolled back to read.
   const following = useRef(true)
@@ -46,7 +49,7 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
   const notice = waiting ? null
     : problem ? [problem]
     : wrong === "silent" ? [`No sound is coming from ${mic.name || "the microphone"}.`, `Check that it is not muted, also on the microphone itself${mics.length > 1 ? ", or choose another one above" : ""}.`]
-    : wrong === "no-words" ? ["There is sound, but no words are coming.", "Speak a little closer to the microphone. If that does not help, check your internet or open this page in Chrome."]
+    : wrong === "no-words" && share === null ? ["There is sound, but no words are coming.", "Speak a little closer to the microphone. If that does not help, check your internet."]
     : null
 
   return (
@@ -61,10 +64,10 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
             ))}
           </span>
         )}
-        <h2 className="text-xl font-bold">{waiting ? "Opening the microphone" : "Listening"}</h2>
+        <h2 className="text-xl font-bold">{waiting ? "Opening the microphone" : finishing ? "Writing the last words" : "Listening"}</h2>
         <span role="timer" className="ml-auto text-xl font-bold tabular-nums">{clock(seconds)}</span>
       </div>
-      {mic.name && (
+      {mic.name && !finishing && (
         <div className="mx-auto mt-1 w-full max-w-3xl px-5 text-soft">
           {mics.length > 1 ? (
             <label className="flex items-center gap-2">
@@ -81,6 +84,13 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
           ) : (
             <p className="truncate">Microphone: {mic.name}</p>
           )}
+        </div>
+      )}
+      {share !== null && !waiting && (
+        <div data-download className="mx-auto mt-4 w-full max-w-3xl px-5">
+          <p className="font-bold">Getting ready to write your words: {Math.round(share * 100)}%</p>
+          <progress aria-label="Download" value={share} className="mt-1 h-2 w-full" />
+          <p className="mt-1 text-soft">This download is needed once, about 70 MB. {finishing ? "What you said is kept until it is written." : "Keep talking: nothing you say is lost."}</p>
         </div>
       )}
       <div role="status" className="mx-auto w-full max-w-3xl px-5">
@@ -101,7 +111,7 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
         }}
         className="mx-auto my-5 w-full max-w-3xl flex-1 overflow-y-auto break-words px-5 text-2xl leading-relaxed md:text-3xl md:leading-relaxed"
       >
-        {text ? <Words text={text} /> : !notice && <p className="text-soft">{waiting ? "If your browser asks, allow the microphone." : "Start speaking. Your words appear here."}</p>}
+        {text ? <Words text={text} /> : !notice && <p className="text-soft">{waiting ? "If your browser asks, allow the microphone." : finishing ? "" : "Start speaking. Your words appear here."}</p>}
       </div>
       <div className="border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto flex max-w-3xl gap-3">
@@ -116,7 +126,7 @@ export default function Recorder({ text, marked, waiting, wrong, bars, mic, mics
           </button>
           <button ref={stop} onClick={onStop} className="flex min-h-14 flex-1 items-center justify-center gap-2 rounded-md bg-danger px-4 font-bold text-page">
             <Square aria-hidden className="size-4 fill-current" />
-            Stop
+            {finishing ? "Finish now" : "Stop"}
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-/** Opens a microphone, so the page can show how loud it is and which one it is. The sound itself is not kept. */
+/** Opens a microphone, to show how loud it is and which one it is, and to hand its sound on. */
 
 const CHOSEN = "notes-microphone"
 
@@ -22,8 +22,22 @@ export interface Microphone {
   track: MediaStreamTrack
   /** The loudest moment since the last time this was asked, from 0 to 1. */
   loudness: () => number
+  /** Gives the sound itself, a tenth of a second at a time. */
+  listen: (hear: (block: Float32Array, rate: number) => void) => Promise<void>
   close: () => void
 }
+
+// Runs beside the page, so that no sound is missed while the page is busy.
+const BLOCKS = `registerProcessor("blocks", class extends AudioWorkletProcessor {
+  constructor() { super(); this.block = new Float32Array(Math.round(sampleRate / 10)); this.at = 0 }
+  process([[sound]]) {
+    for (const n of sound ?? []) {
+      this.block[this.at++] = n
+      if (this.at === this.block.length) { this.port.postMessage(this.block); this.at = 0 }
+    }
+    return true
+  }
+})`
 
 /** On a phone only one part of the page can listen at a time, and that has to be the speech to text. */
 export const canMeasure = () => !!navigator.mediaDevices?.getUserMedia && matchMedia("(pointer: fine)").matches
@@ -39,13 +53,21 @@ export async function openMicrophone(): Promise<Microphone> {
   audio.resume().catch(() => {})
   const listener = audio.createAnalyser()
   listener.fftSize = 8192 // about a sixth of a second, so nothing falls between two looks
-  audio.createMediaStreamSource(stream).connect(listener)
+  const source = audio.createMediaStreamSource(stream)
+  source.connect(listener)
   const wave = new Float32Array(listener.fftSize)
   return {
     track: stream.getAudioTracks()[0],
     loudness: () => {
       listener.getFloatTimeDomainData(wave)
       return wave.reduce((most, value) => Math.max(most, Math.abs(value)), 0)
+    },
+    listen: async (hear) => {
+      const address = URL.createObjectURL(new Blob([BLOCKS], { type: "text/javascript" }))
+      await audio.audioWorklet.addModule(address).finally(() => URL.revokeObjectURL(address))
+      const blocks = new AudioWorkletNode(audio, "blocks", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" })
+      blocks.port.onmessage = ({ data }) => hear(data, audio.sampleRate)
+      source.connect(blocks)
     },
     close: () => {
       stream.getTracks().forEach((track) => track.stop())
@@ -67,14 +89,13 @@ export const tidy = (label: string) => {
 }
 
 /** What to tell the person, from what was heard so far. All in seconds. */
-export function whatIsWrong(heard: { quiet: number; loudWithoutWords: number; words: boolean }) {
+export function whatIsWrong(heard: { quiet: number; soundWithoutWords: number; words: boolean }) {
   if (heard.quiet >= (heard.words ? 20 : 5)) return "silent"
-  if (heard.loudWithoutWords >= 15) return "no-words"
+  if (heard.soundWithoutWords >= 15) return "no-words"
   return ""
 }
 
 export const QUIET = 0.01 // a room with nobody talking stays under this, and a muted microphone far under it
-export const LOUD = 0.04 // someone talking
 
 /** How many of the five bars are lit. Loudness is heard in steps, so the bars go up in steps too. */
-export const barsFor = (loudness: number) => [QUIET, 0.03, 0.08, 0.2, 0.45].filter((step) => loudness >= step).length
+export const barsFor = (loudness: number) => [QUIET, 0.025, 0.06, 0.15, 0.4].filter((step) => loudness >= step).length
